@@ -267,16 +267,16 @@ config:
       enabled: true
       # -- The LDAP host to use.
       # @section -- Configuration parameters
-      host: "auth.emlondon.ca"
+      host: "auth.glia.org"
       # -- The LDAP port to use.
       # @section -- Configuration parameters
-      port: 389
+      port: 636
       # -- Whether to use SSL for the LDAP connection.
       # @section -- Configuration parameters
       ssl: false
       # -- Whether to utilize StartTLS for the LDAP connection.
       # @section -- Configuration parameters
-      startTLS: true
+      startTLS: false
       # -- The LDAP base DN to use.
       # @section -- Configuration parameters
       baseDN: "dc=emlondon,dc=ca"
@@ -353,7 +353,7 @@ backend:
     repository: penpotapp/backend
     # -- The image tag to use.
     # @section -- Backend parameters
-    tag: 2.17.0
+    tag: 2.19.3
     # -- The image pull policy to use.
     # @section -- Backend parameters
     pullPolicy: IfNotPresent
@@ -425,11 +425,18 @@ backend:
   # @section -- Backend parameters
   resources:
     # -- The resources limits for the Penpot backend containers
+    # Sized above observed steady-state (~1.5 GiB Clojure/JVM) so the
+    # container is Burstable, not BestEffort, and is evicted last under
+    # node MemoryPressure instead of first.
     # @section -- Backend parameters
-    limits: {}
+    limits:
+      cpu: "2"
+      memory: 2Gi
     # -- The requested resources for the Penpot backend containers
     # @section -- Backend parameters
-    requests: {}
+    requests:
+      cpu: 250m
+      memory: 768Mi
   # -- Startup probe for the Penpot backend containers. Tolerates up to 30 * 10 = 300 seconds = 5 Minutes. Check [the official doc](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes)
   # @section -- Backend parameters
   startupProbe:
@@ -456,6 +463,8 @@ backend:
   # across penpot/mattermost/moodle/hikma/openproject/peertube. Penpot's
   # default pool (~40) starved the other apps (seen 2026-09).
   extraEnvs:
+    - name: PENPOT_DATABASE_POOL_SIZE
+      value: "8"
     - name: PENPOT_DATABASE_MAX_POOL_SIZE
       value: "8"
     - name: PENPOT_DATABASE_MIN_POOL_SIZE
@@ -474,7 +483,7 @@ frontend:
     repository: penpotapp/frontend
     # -- The image tag to use.
     # @section -- Frontend parameters
-    tag: 2.17.0
+    tag: 2.19.3
     # -- The image pull policy to use.
     # @section -- Frontend parameters
     pullPolicy: IfNotPresent
@@ -532,10 +541,14 @@ frontend:
   resources:
     # -- The resources limits for the Penpot frontend containers
     # @section -- Frontend parameters
-    limits: {}
+    limits:
+      cpu: "1"
+      memory: 512Mi
     # -- The requested resources for the Penpot frontend containers
     # @section -- Frontend parameters
-    requests: {}
+    requests:
+      cpu: 50m
+      memory: 128Mi
   # -- Configure Pod Disruption Budget for the frontend pods. Check [the official doc](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
   # @section -- Frontend parameters
   pdb:
@@ -552,12 +565,19 @@ frontend:
   # @section -- Frontend parameters
   extraEnvs: []
   # -- Extra volumes to be made available. Check [the official doc](https://kubernetes.io/docs/concepts/storage/volumes/)
-  # Includes the MCP `/messages` nginx override (see mcp-nginx-override.yaml).
+  # Includes the MCP `/messages` nginx override (see mcp-nginx-override.yaml) and
+  # the nginx resolver config (see penpot-resolver-config.yaml, applied by hook).
+  # Both were originally added to the live Deployment via kubectl; they live here
+  # so a `helmfile apply` reproduces them instead of stripping them.
   # @section -- Frontend parameters
   volumes:
     - name: mcp-messages-config
       configMap:
         name: penpot-nginx-mcp-messages
+        defaultMode: 420
+    - name: resolvers-config
+      configMap:
+        name: penpot-nginx-resolver
         defaultMode: 420
   # -- Extra volumes to be mounted in the countainer. Check [the official doc](https://kubernetes.io/docs/concepts/storage/volumes/)
   # @section -- Frontend parameters
@@ -566,6 +586,9 @@ frontend:
       mountPath: /etc/nginx/overrides/server.d/zz-mcp-messages.conf
       subPath: mcp-messages.conf
       readOnly: true
+    - name: resolvers-config
+      mountPath: /etc/nginx/overrides/http.d/resolvers.conf
+      subPath: resolvers.conf
 
 exporter:
   image:
@@ -574,7 +597,7 @@ exporter:
     repository: penpotapp/exporter
     # -- The image tag to use.
     # @section -- Exporter parameters
-    tag: 2.17.0
+    tag: 2.19.3
     # -- The image pull policy to use.
     # @section -- Exporter parameters
     imagePullPolicy: IfNotPresent
@@ -628,10 +651,14 @@ exporter:
   resources:
     # -- The resources limits for the Penpot frontend containers
     # @section -- Exporter parameters
-    limits: {}
+    limits:
+      cpu: "2"
+      memory: 1Gi
     # -- The requested resources for the Penpot frontend containers
     # @section -- Exporter parameters
-    requests: {}
+    requests:
+      cpu: 100m
+      memory: 256Mi
   # -- Configure Pod Disruption Budget for the exporter pods. Check [the official doc](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
   # @section -- Exporter parameters
   pdb:
@@ -675,26 +702,6 @@ persistence:
     accessModes:
       - ReadWriteOnce
     # -- Penpot objects persistent Volume Claim annotations.
-    # @section -- Persistence parameters
-    annotations: {}
-  exporter:
-    # -- Enable exporter persistence using Persistent Volume Claims. If exporter.replicaCount you have to enable it.
-    # @section -- Persistence parameters
-    enabled: false
-    # -- Exporter persistent Volume storage class. Empty is choosing the default provisioner by the provider.
-    # @section -- Persistence parameters
-    storageClass: ""
-    # -- Exporter persistent Volume size.
-    # @section -- Persistence parameters
-    size: 10Gi
-    # -- The name of an existing PVC to use for persistence.
-    # @section -- Persistence parameters
-    existingClaim: ""
-    # -- Exporter persistent Volume access modes.
-    # @section -- Persistence parameters
-    accessModes:
-      - ReadWriteOnce
-    # -- Exporter persistent Volume Claim annotations.
     # @section -- Persistence parameters
     annotations: {}
 
@@ -782,3 +789,20 @@ route:
 # Chart v1.0 dropped Bitnami subchart support. The existing in-cluster
 # Valkey StatefulSet persists (annotated `helm.sh/resource-policy: keep`).
 # External PostgreSQL credentials live in the `penpot-postgres-secret` Secret.
+
+# The release runs a bundled MCP server deployment. Keep its image pinned in
+# lockstep with the backend/frontend tags above, otherwise `helmfile apply`
+# silently resets it to the chart's default tag.
+mcp:
+  image:
+    repository: penpotapp/mcp
+    tag: 2.19.3
+    imagePullPolicy: IfNotPresent
+
+# The admin console talks to the managed PostgreSQL endpoint over TLS with a
+# DigitalOcean certificate that is not in the image's trust store, so sslmode
+# verification has to be relaxed for this component only.
+adminConsole:
+  extraEnvs:
+    - name: PGSSLMODE
+      value: no-verify
