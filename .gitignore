@@ -5,6 +5,7 @@
 .*.swp
 .vscode/
 .idea/
+.opencode/
 
 # Local env / overrides
 .env
