@@ -272,9 +272,14 @@ config:
       # @section -- Configuration parameters
       port: 636
       # -- Whether to use SSL for the LDAP connection.
+      # auth.glia.org listens ONLY on 636 and speaks implicit TLS there (389 is
+      # filtered). With this false, Penpot opens a plaintext LDAP connection to
+      # the TLS port and every login dies with "Can't contact LDAP server".
       # @section -- Configuration parameters
-      ssl: false
+      ssl: true
       # -- Whether to utilize StartTLS for the LDAP connection.
+      # Mutually exclusive with `ssl`; implicit TLS on 636 is what the server
+      # offers, so plaintext+StartTLS (the old emlondon.ca :389 setup) is off.
       # @section -- Configuration parameters
       startTLS: false
       # -- The LDAP base DN to use.
